@@ -140,12 +140,11 @@ jobs:
           ./scripts/config --file $CFG --disable CONFIG_LOCALVERSION_AUTO
           ./scripts/config --file $CFG --set-str CONFIG_LOCALVERSION "-FakeDreamer-W"
 
-          # KSU / RKSU
-          if [[ "${{ github.event.inputs.ENABLE_KSU }}" == "true" ]]; then
-            ./scripts/config --file $CFG --enable CONFIG_KSU
-          else
-            ./scripts/config --file $CFG --disable CONFIG_KSU
-          fi
+         # KernelSU-Next (включаем принудительно + Kprobes для 4.19)
+       ./scripts/config --file $CFG --enable CONFIG_KSU
+       ./scripts/config --file $CFG --enable CONFIG_KPROBES
+       ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
+
 
           # Сеть, PPP, VPN, TPROXY, TTL/HL, USB-Serial, RTL8152, RTL28XXU (SDR)
           for opt in \
@@ -195,14 +194,18 @@ jobs:
             LLVM=1 \
             LLVM_IAS=1
 
-      - name: Package Safe AnyKernel3 (Boot Only)
-        run: |
-          git clone --depth=1 https://github.com/re-noroi/anykernel3-test
-          cp out/arch/arm64/boot/Image.gz AnyKernel3/
+   - name: Package Safe AnyKernel3 (Boot Only)
+     run: |
+          git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
+          rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
+
+          gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
+          cat out/arch/arm64/boot/dts/vendor/qcom/*.dtb > AnyKernel3/dtb
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/
 
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's/block=\/dev\/block\/platform\/omap\/omap_hsmmc.0\/by-name\/boot;/block=auto;/g' AnyKernel3/anykernel.sh
-          sed -i 's/is_slot_device=0;/is_slot_device=1;/g' AnyKernel3/anykernel.sh
+          sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=boot;|g' AnyKernel3/anykernel.sh
+          sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=1;/g' AnyKernel3/anykernel.sh
 
           COMPILED_DATE=$(date +%Y%m%d)
           cd AnyKernel3
