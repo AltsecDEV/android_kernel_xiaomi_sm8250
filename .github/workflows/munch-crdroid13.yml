@@ -83,7 +83,6 @@ jobs:
           done
 
       - name: Setup KernelSU-Next (for 4.19)
-        if: ${{ github.event.inputs.ENABLE_KSU == true }}
         run: |
           curl -LSs "https://github.com/KernelSU-Next/KernelSU-Next" | bash -s dev
 
@@ -190,6 +189,9 @@ jobs:
 
           make O=out ARCH=arm64 olddefconfig
 
+          sed -i 's/, \*fallback_type//g' drivers/power/supply/qcom/qpnp-fg-gen4.c
+
+     
           make -j$(nproc --all) O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
