@@ -141,9 +141,9 @@ jobs:
           ./scripts/config --file $CFG --set-str CONFIG_LOCALVERSION "-FakeDreamer-W"
 
          # KernelSU-Next (включаем принудительно + Kprobes для 4.19)
-       ./scripts/config --file $CFG --enable CONFIG_KSU
-       ./scripts/config --file $CFG --enable CONFIG_KPROBES
-       ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
+          ./scripts/config --file $CFG --enable CONFIG_KSU
+          ./scripts/config --file $CFG --enable CONFIG_KPROBES
+          ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
 
 
           # Сеть, PPP, VPN, TPROXY, TTL/HL, USB-Serial, RTL8152, RTL28XXU (SDR)
@@ -170,16 +170,15 @@ jobs:
             ./scripts/config --file $CFG --enable "$opt"
           done
 
-          # Отключаем отладку памяти и ставим таймер 1000 Гц
-          ./scripts/config --file $CFG --disable CONFIG_SLUB_DEBUG
-          ./scripts/config --file $CFG --disable CONFIG_PAGE_OWNER
-          ./scripts/config --file $CFG --disable CONFIG_HZ_250
-          ./scripts/config --file $CFG --disable CONFIG_HZ_300
-          ./scripts/config --file $CFG --enable CONFIG_HZ_1000
+          # Отключаем отладку памяти и ставим таймер 1000 Гц          ./scripts/config --file $CFG --disable CONFIG_SLUB_DEBUG
+           ./scripts/config --file $CFG --disable CONFIG_PAGE_OWNER
+           ./scripts/config --file $CFG --disable CONFIG_HZ_250
+           ./scripts/config --file $CFG --disable CONFIG_HZ_300
+           ./scripts/config --file $CFG --enable CONFIG_HZ_1000
 
           # ThinLTO
-          ./scripts/config --file $CFG --enable CONFIG_LTO_CLANG_THIN
-          ./scripts/config --file $CFG --disable CONFIG_LTO_CLANG_FULL
+           ./scripts/config --file $CFG --enable CONFIG_LTO_CLANG_THIN
+           ./scripts/config --file $CFG --disable CONFIG_LTO_CLANG_FULL
 
           make O=out ARCH=arm64 olddefconfig
 
