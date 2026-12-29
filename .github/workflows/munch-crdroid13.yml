@@ -194,8 +194,8 @@ jobs:
             LLVM=1 \
             LLVM_IAS=1
 
-   - name: Package Safe AnyKernel3 (Boot Only)
-     run: |
+      - name: Package Safe AnyKernel3 (Boot Only)
+        run: |
           git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
