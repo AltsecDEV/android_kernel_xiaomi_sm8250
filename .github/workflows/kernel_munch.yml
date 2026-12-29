@@ -81,7 +81,7 @@ jobs:
 
       - name: Setup KernelSU-Next (for 4.19)
         run: |
-          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/refs/heads/dev/kernel/setup.sh" | bash -s main
+          curl -LSs "https://raw.githubusercontent.com/DXRN-MoonWake/RKSU/refs/heads/main/kernel/setup.sh" | bash -s main
 
       - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
         run: |
