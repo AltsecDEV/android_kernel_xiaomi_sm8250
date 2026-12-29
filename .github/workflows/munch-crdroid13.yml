@@ -16,11 +16,6 @@ on:
           - r639965
           - r614150
         default: neutron
-      ENABLE_KSU:
-        description: 'Include RKSU (KernelSU for 4.19)'
-        required: false
-        type: boolean
-        default: true
       BOOST_BUS_AND_GPU:
         description: '[Experimental] Boost DDR/LLCC floors & 800MHz GPU'
         required: false
@@ -84,7 +79,7 @@ jobs:
 
       - name: Setup KernelSU-Next (for 4.19)
         run: |
-          curl -LSs "https://github.com/KernelSU-Next/KernelSU-Next" | bash -s dev
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/refs/heads/dev/kernel/setup.sh" | bash -s
 
       - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
         run: |
