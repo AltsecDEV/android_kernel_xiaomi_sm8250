@@ -1,0 +1,217 @@
+name: Build Munch Kernel (crDroid 13 + All Custom Mods)
+
+on:
+  workflow_dispatch:
+    inputs:
+      CUSTOM_SED:
+        description: 'Custom Kernel Version'
+        default: '-FakeDreamer-W'
+        required: false
+      COMPILER:
+        description: 'Choose compiler'
+        required: true
+        type: choice
+        options:
+          - neutron
+          - r639965
+          - r614150
+        default: neutron
+      BOOST_BUS_AND_GPU:
+        description: '[Experimental] Boost DDR/LLCC floors & 800MHz GPU'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout crDroid 13 Kernel (17.0-alioth)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses6 python3 python3-pip zip wget zstd libarchive-tools lz4
+          wget -q "https://android.googlesource.com/platform/system/libufdt/+/30486c8b56ac46b2a368918f8851618488832caf/utils/src/mkdtboimg.py?format=TEXT" -O mkdtboimg.b64
+          base64 -d mkdtboimg.b64 | sudo tee /usr/local/bin/mkdtboimg > /dev/null
+          sudo chmod +x /usr/local/bin/mkdtboimg
+          rm mkdtboimg.b64
+
+
+      - name: Download & Extract Clang
+        run: |
+          mkdir -p clang
+          if [[ "${{ github.event.inputs.COMPILER }}" == "r614150" ]]; then
+            wget -q wget https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/16fae8ef5b856b1d3e02a55274e4327c5842bb34/clang-r614150.tar.gz -O clang.tar.gz
+            tar -xf clang.tar.gz -C clang
+          elif [[ "${{ github.event.inputs.COMPILER }}" == "r639965" ]]; then
+            wget -qhttps://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/c85766b30cc6996057b3414cb30a8b2f0f98f75c/clang-r639965.tar.gz -O clang.tar.gz
+            tar -xf clang.tar.gz -C clang
+          else
+            wget -q https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/06092026/neutron-clang-06092026.tar.zst -O clang.tar.zst
+            unzstd -d clang.tar.zst
+            tar -xf clang.tar -C clang
+          fi
+
+      - name: Port Safe FakeDreamer Features
+        run: |
+          git config user.name "AltsecDEV"
+          git config user.email "actions@github.com"
+          git remote add fd https://github.com
+          git fetch --depth=600 fd stable
+
+          for commit in \
+            6cd981338bcd \
+            db8e8b52bad2 \
+            c5f45b645c1c
+          do
+            echo "Applying $commit..."
+            if git cherry-pick --no-commit $commit; then
+              git commit -m "Port $commit"
+              echo "[+] Successfully ported $commit"
+            else
+              echo "[!] Conflict in $commit, resetting cleanly..."
+              git reset --hard HEAD
+            fi
+          done
+
+      - name: Setup KernelSU-Next (for 4.19)
+        run: |
+          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/refs/heads/dev/kernel/setup.sh" | bash -s
+
+      - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
+        run: |
+          KONA_DTS="arch/arm64/boot/dts/vendor/qcom/kona.dtsi"
+          QUP_DTS="arch/arm64/boot/dts/vendor/qcom/kona-qupv3.dtsi"
+
+          # Ускоряем отклик UFS 3.1 (37.5 МГц -> 150 МГц)
+          sed -i 's/<37500000 300000000>/<150000000 300000000>/g' "$KONA_DTS"
+
+          # Ускоряем шины I2C/SPI (QUPv3) до 1 МГц для тачскрина
+          if [ -f "$QUP_DTS" ]; then
+            sed -i 's/qcom,clk-freq-out = <400000>;/qcom,clk-freq-out = <1000000>;/g' "$QUP_DTS"
+          fi
+
+          # Экспериментальный разгон DDR/LLCC/GPU (выключен по умолчанию для 100% загрузки)
+          if [[ "${{ github.event.inputs.BOOST_BUS_AND_GPU }}" == "true" ]]; then
+            sed -i '/BW_OPP_ENTRY_DDR(  200,/d' "$KONA_DTS"
+            sed -i '/BW_OPP_ENTRY_DDR(  300,/d' "$KONA_DTS"
+            sed -i '/BW_OPP_ENTRY_DDR(  451,/d' "$KONA_DTS"
+            sed -i '/BW_OPP_ENTRY(  150,/d' "$KONA_DTS"
+            sed -i '/BW_OPP_ENTRY(  300,/d' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS(  200, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS(  300, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS(  451, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS( 200, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS( 451, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS(  150, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS(  300, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS( 150, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
+            sed -i 's/MHZ_TO_MBPS( 300, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
+            sed -i 's/300000000/614400000/g; s/403200000/614400000/g; s/518400000/614400000/g' "$KONA_DTS"
+
+            for GPU_DTS in arch/arm64/boot/dts/vendor/qcom/kona-gpu.dtsi arch/arm64/boot/dts/vendor/qcom/kona-v2-gpu.dtsi; do
+              if [ -f "$GPU_DTS" ]; then
+                sed -i 's/qcom,gpu-freq = <670000000>;/qcom,gpu-freq = <800000000>;/g' "$GPU_DTS"
+                sed -i 's/qcom,gpu-freq = <683000000>;/qcom,gpu-freq = <800000000>;/g' "$GPU_DTS"
+              fi
+            done
+          fi
+
+      - name: Configure & Build Kernel
+        run: |
+          export PATH="$(pwd)/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export KBUILD_BUILD_USER="AltsecDEV"
+          export KBUILD_BUILD_HOST="dreamstate"
+          export KBUILD_BUILD_TIMESTAMP="$(TZ=UTC-7 date)"
+
+          # Генерируем базовый конфиг crDroid 13 для munch
+          make O=out ARCH=arm64 vendor/kona-perf_defconfig vendor/xiaomi/sm8250-common.config vendor/xiaomi/munch.config
+
+          chmod +x ./scripts/config
+          CFG="out/.config"
+
+          # Имя ядра
+          ./scripts/config --file $CFG --disable CONFIG_LOCALVERSION_AUTO
+          ./scripts/config --file $CFG --set-str CONFIG_LOCALVERSION "${{ github.event.inputs.CUSTOM_SED }}"
+
+          # KernelSU-Next (включаем принудительно + Kprobes для 4.19)
+          ./scripts/config --file $CFG --enable CONFIG_KSU
+          ./scripts/config --file $CFG --enable CONFIG_KPROBES
+          ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
+
+          # Сеть, PPP, VPN, TPROXY, TTL/HL, USB-Serial, RTL8152, RTL28XXU (SDR)
+          for opt in \
+            CONFIG_PPP CONFIG_PPP_BSDCOMP CONFIG_PPP_DEFLATE CONFIG_PPP_FILTER \
+            CONFIG_PPP_MPPE CONFIG_PPP_MULTILINK CONFIG_PPPOE CONFIG_PPP_ASYNC CONFIG_PPP_SYNC_TTY \
+            CONFIG_USB_SERIAL CONFIG_USB_SERIAL_GENERIC CONFIG_USB_SERIAL_CH341 \
+            CONFIG_USB_SERIAL_CP210X CONFIG_USB_SERIAL_FTDI_SIO CONFIG_USB_SERIAL_PL2303 \
+            CONFIG_USB_RTL8152 CONFIG_TCP_CONG_BBR CONFIG_NETFILTER_XT_TARGET_TPROXY \
+            CONFIG_NETFILTER_XT_TARGET_HL CONFIG_IP_NF_TARGET_TTL CONFIG_DVB_USB_RTL28XXU
+          do
+            ./scripts/config --file $CFG --enable "$opt"
+          done
+
+          # ZRAM ZSTD, MGLRU, контейнеры Docker/ARM Linux и USB Gadget (Mass Storage / HID)
+          for opt in \
+            CONFIG_ZRAM CONFIG_ZSTD_COMPRESS CONFIG_ZSTD_DECOMPRESS CONFIG_CRYPTO_ZSTD \
+            CONFIG_ZRAM_DEF_COMP_ZSTD CONFIG_LRU_GEN CONFIG_LRU_GEN_ENABLED \
+            CONFIG_WIREGUARD CONFIG_VLAN_8021Q CONFIG_BRIDGE CONFIG_VETH \
+            CONFIG_OVERLAY_FS CONFIG_MACVLAN \
+            CONFIG_USB_CONFIGFS_F_HID CONFIG_USB_CONFIGFS_F_MASS_STORAGE \
+            CONFIG_USB_F_HID CONFIG_USB_F_MASS_STORAGE
+          do
+            ./scripts/config --file $CFG --enable "$opt"
+          done
+
+          # Отключаем отладку памяти и ставим таймер 1000 Гц
+          ./scripts/config --file $CFG --disable CONFIG_SLUB_DEBUG
+          ./scripts/config --file $CFG --disable CONFIG_PAGE_OWNER
+          ./scripts/config --file $CFG --disable CONFIG_HZ_250
+          ./scripts/config --file $CFG --disable CONFIG_HZ_300
+          ./scripts/config --file $CFG --enable CONFIG_HZ_1000
+
+          # ThinLTO
+          ./scripts/config --file $CFG --enable CONFIG_LTO_CLANG_THIN
+          ./scripts/config --file $CFG --disable CONFIG_LTO_CLANG_FULL
+
+          make O=out ARCH=arm64 olddefconfig
+
+          sed -i 's/, \*fallback_type//g' drivers/power/supply/qcom/qpnp-fg-gen4.c
+
+          make -j$(nproc --all) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LLVM=1 \
+            LLVM_IAS=1
+
+      - name: Package Full AnyKernel3 (Kernel + DTB + DTBO)
+        run: |
+          git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
+          rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
+
+          gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
+          cat out/arch/arm64/boot/dts/vendor/qcom/*.dtb > AnyKernel3/dtb
+          cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
+          sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=boot;|g' AnyKernel3/anykernel.sh
+          sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=1;/g' AnyKernel3/anykernel.sh
+
+          COMPILED_DATE=$(date +%Y%m%d)
+          cd AnyKernel3
+          zip -r9 ../FD-crDroid13-munch-${COMPILED_DATE}.zip * -x .git README.md *placeholder
+
+      - name: Upload Flashable Kernel Zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: FD-crDroid13-munch
+          path: FD-crDroid13-munch-*.zip
