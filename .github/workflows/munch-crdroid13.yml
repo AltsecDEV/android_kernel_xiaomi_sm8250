@@ -64,14 +64,18 @@ jobs:
           git fetch --depth=150 fd stable
 
           for commit in \
-            0771b8894ac4 \
-            49826edae848 \
             6cd981338bcd \
             db8e8b52bad2 \
             c5f45b645c1c
           do
             echo "Applying $commit..."
-            git cherry-pick --no-commit $commit && git commit -m "Port $commit" || git cherry-pick --abort
+            if git cherry-pick --no-commit $commit; then
+              git commit -m "Port $commit"
+              echo "[+] Successfully ported $commit"
+            else
+              echo "[!] Conflict in $commit, resetting cleanly..."
+              git reset --hard HEAD
+            fi
           done
 
       - name: Setup KernelSU-Next (for 4.19)
