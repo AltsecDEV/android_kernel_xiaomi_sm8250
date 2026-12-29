@@ -62,7 +62,7 @@ jobs:
           git config user.name "AltsecDEV"
           git config user.email "actions@github.com"
           git remote add fd https://github.com/AltsecDEV/kernel_sm8250_mod
-          git fetch --depth=600 fd stable
+          git fetch --depth=2600 fd stable
 
           for commit in \
             6cd981338bcd \
@@ -81,7 +81,7 @@ jobs:
 
       - name: Setup KernelSU-Next (for 4.19)
         run: |
-          curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/refs/heads/dev/kernel/setup.sh" | bash -s legacy
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/refs/heads/dev/kernel/setup.sh" | bash -s main
 
       - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
         run: |
