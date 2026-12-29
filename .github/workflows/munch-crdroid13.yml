@@ -131,8 +131,12 @@ jobs:
           export KBUILD_BUILD_HOST="dreamstate"
           export KBUILD_BUILD_TIMESTAMP="$(TZ=UTC-7 date)"
 
+
           # Генерируем базовый конфиг crDroid 13 для munch
           make O=out ARCH=arm64 vendor/kona-perf_defconfig vendor/xiaomi/sm8250-common.config vendor/xiaomi/munch.config
+          
+          ./scripts/config --file $CFG --disable CONFIG_LOCALVERSION_AUTO
+          ./scripts/config --file $CFG --set-str CONFIG_LOCALVERSION "-FakeDreamer-W"
 
           chmod +x ./scripts/config
           CFG="out/.config"
