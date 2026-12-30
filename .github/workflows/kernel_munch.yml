@@ -266,7 +266,7 @@ jobs:
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             LLVM=1 \
-            LLVM_IAS=1
+            LLVM_IAS=1 \
             KCFLAGS="-Wno-error=declaration-after-statement"
 
       - name: Package Full AnyKernel3 (Kernel + DTB + DTBO)
