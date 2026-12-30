@@ -85,6 +85,77 @@ jobs:
           sed -i 's/down_read_trylock(&mm->mmap_sem)/down_read_trylock(\&mm->mmap_lock)/g' KernelSU/kernel/util.c
           sed -i 's/up_read(&mm->mmap_sem)/up_read(\&mm->mmap_lock)/g' KernelSU/kernel/util.c
 
+          python3 - << 'EOF'
+          import re
+
+          def patch_file(path, lines, func_pattern):
+              with open(path, 'r') as f:
+                  content = f.read()
+              if 'ksu_' in content:
+                  print(f"[=] {path} already patched")
+                  return
+              m = re.search(func_pattern, content, re.MULTILINE)
+              if not m:
+                  raise RuntimeError(f"Pattern not found in {path}: {func_pattern}")
+              pos = m.end()
+              hook_code = "\n".join(lines)
+              new_content = content[:pos] + "\n" + hook_code + "\n" + content[pos:]
+              with open(path, 'w') as f:
+                  f.write(new_content)
+              print(f"[+] Successfully patched {path}")
+
+          patch_file("fs/exec.c", [
+              "#ifdef CONFIG_KSU",
+              "extern bool ksu_execveat_hook __read_mostly;",
+              "extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);",
+              "extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags);",
+              "if (unlikely(ksu_execveat_hook))",
+              "    ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);",
+              "else",
+              "    ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);",
+              "#endif"
+          ], r"static int do_execveat_common\([^)]*\)\s*\{")
+
+          patch_file("fs/open.c", [
+              "#ifdef CONFIG_KSU",
+              "extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags);",
+              "ksu_handle_faccessat(&dfd, &filename, &mode, NULL);",
+              "#endif"
+          ], r"long do_faccessat\([^)]*\)\s*\{")
+
+          patch_file("fs/read_write.c", [
+              "#ifdef CONFIG_KSU",
+              "extern bool ksu_vfs_read_hook __read_mostly;",
+              "extern int ksu_handle_vfs_read(struct file **file_ptr, char __user **buf_ptr, size_t *count_ptr, loff_t **pos);",
+              "if (unlikely(ksu_vfs_read_hook))",
+              "    ksu_handle_vfs_read(&file, &buf, &count, &pos);",
+              "#endif"
+          ], r"ssize_t vfs_read\([^)]*\)\s*\{")
+
+          patch_file("fs/stat.c", [
+              "#ifdef CONFIG_KSU",
+              "extern int ksu_handle_stat(int *dfd, const char __user **filename_user, int *flags);",
+              "ksu_handle_stat(&dfd, &filename, &flags);",
+              "#endif"
+          ], r"int vfs_statx\([^)]*\)\s*\{")
+
+          patch_file("drivers/input/input.c", [
+              "#ifdef CONFIG_KSU",
+              "extern bool ksu_input_hook __read_mostly;",
+              "extern int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *value);",
+              "if (unlikely(ksu_input_hook))",
+              "    ksu_handle_input_handle_event(&type, &code, &value);",
+              "#endif"
+          ], r"void input_event\([^)]*\)\s*\{")
+
+          patch_file("kernel/reboot.c", [
+              "#ifdef CONFIG_KSU",
+              "extern int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user **arg);",
+              "ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);",
+              "#endif"
+          ], r"SYSCALL_DEFINE4\(reboot,[^)]*\)\s*\{")
+          EOF
+
       - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
         run: |
           KONA_DTS="arch/arm64/boot/dts/vendor/qcom/kona.dtsi"
@@ -145,9 +216,9 @@ jobs:
 
           # KernelSU-Next (включаем принудительно + Kprobes для 4.19)
           ./scripts/config --file $CFG --enable CONFIG_KSU
-          ./scripts/config --file $CFG --enable CONFIG_KPROBES
-          ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
-          ./scripts/config --file $CFG --enable CONFIG_KSU_KPROBES
+          ./scripts/config --file $CFG --enable CONFIG_KSU_MANUAL_HOOK
+          ./scripts/config --file $CFG --disable CONFIG_KSU_KPROBES
+          ./scripts/config --file $CFG --disable CONFIG_KSU_KPROBES_HOOK
 
 
           # Сеть, PPP, VPN, TPROXY, TTL/HL, USB-Serial, RTL8152, RTL28XXU (SDR)
