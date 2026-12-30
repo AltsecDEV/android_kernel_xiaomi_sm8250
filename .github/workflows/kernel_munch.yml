@@ -145,6 +145,8 @@ jobs:
           ./scripts/config --file $CFG --enable CONFIG_KSU
           ./scripts/config --file $CFG --enable CONFIG_KPROBES
           ./scripts/config --file $CFG --enable CONFIG_KRETPROBES
+          ./scripts/config --file $CFG --enable CONFIG_KSU_KPROBES
+
 
           # Сеть, PPP, VPN, TPROXY, TTL/HL, USB-Serial, RTL8152, RTL28XXU (SDR)
           for opt in \
