@@ -82,6 +82,8 @@ jobs:
       - name: Setup KernelSU-Next (for 4.19)
         run: |
           curl -LSs "https://raw.githubusercontent.com/DXRN-MoonWake/RKSU/refs/heads/main/kernel/setup.sh" | bash -s main
+          sed -i 's/down_read_trylock(&mm->mmap_sem)/down_read_trylock(\&mm->mmap_lock)/g' KernelSU/kernel/util.c
+          sed -i 's/up_read(&mm->mmap_sem)/up_read(\&mm->mmap_lock)/g' KernelSU/kernel/util.c
 
       - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
         run: |
