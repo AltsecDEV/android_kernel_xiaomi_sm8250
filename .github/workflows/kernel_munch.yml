@@ -327,6 +327,22 @@ jobs:
           sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=boot;|g' AnyKernel3/anykernel.sh
           sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=1;/g' AnyKernel3/anykernel.sh
 
+          # Добавляем в конец anykernel.sh обновление DTB внутри vendor_boot через встроенный magiskboot
+          cat << 'EOF' >> AnyKernel3/anykernel.sh
+
+          # Flash updated DTB into vendor_boot (preserving recovery ramdisk)
+          if [ -f "$home/dtb" ]; then
+            ui_print "Updating DTB in vendor_boot...";
+            SAVED_BLOCK=$BLOCK;
+            BLOCK=vendor_boot;
+            dump_boot;
+            cp -f "$home/dtb" "$split_img/dtb";
+            write_boot;
+            BLOCK=$SAVED_BLOCK;
+          fi;
+          EOF
+
+
           COMPILED_DATE=$(date +%Y%m%d)
           cd AnyKernel3
           zip -r9 ../FD-crDroid13-munch-${COMPILED_DATE}.zip * -x .git README.md *placeholder
