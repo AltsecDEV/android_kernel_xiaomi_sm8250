@@ -160,6 +160,7 @@ jobs:
         run: |
           KONA_DTS="arch/arm64/boot/dts/vendor/qcom/kona.dtsi"
           QUP_DTS="arch/arm64/boot/dts/vendor/qcom/kona-qupv3.dtsi"
+          GPU_V2_DTS="arch/arm64/boot/dts/vendor/qcom/kona-v2-gpu.dtsi"
 
           # Ускоряем отклик UFS 3.1 (37.5 МГц -> 150 МГц)
           sed -i 's/<37500000 300000000>/<150000000 300000000>/g' "$KONA_DTS"
@@ -169,7 +170,7 @@ jobs:
             sed -i 's/qcom,clk-freq-out = <400000>;/qcom,clk-freq-out = <1000000>;/g' "$QUP_DTS"
           fi
 
-          # Экспериментальный разгон DDR/LLCC/GPU (выключен по умолчанию для 100% загрузки)
+          # Разгон DDR/LLCC/L3 + разгон и андервольтинг GPU до 800 МГц
           if [[ "${{ github.event.inputs.BOOST_BUS_AND_GPU }}" == "true" ]]; then
             sed -i '/BW_OPP_ENTRY_DDR(  200,/d' "$KONA_DTS"
             sed -i '/BW_OPP_ENTRY_DDR(  300,/d' "$KONA_DTS"
@@ -187,12 +188,12 @@ jobs:
             sed -i 's/MHZ_TO_MBPS( 300, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
             sed -i 's/300000000/614400000/g; s/403200000/614400000/g; s/518400000/614400000/g' "$KONA_DTS"
 
-            for GPU_DTS in arch/arm64/boot/dts/vendor/qcom/kona-gpu.dtsi arch/arm64/boot/dts/vendor/qcom/kona-v2-gpu.dtsi; do
-              if [ -f "$GPU_DTS" ]; then
-                sed -i 's/qcom,gpu-freq = <670000000>;/qcom,gpu-freq = <800000000>;/g' "$GPU_DTS"
-                sed -i 's/qcom,gpu-freq = <683000000>;/qcom,gpu-freq = <800000000>;/g' "$GPU_DTS"
-              fi
-            done
+            if [ -f "$GPU_V2_DTS" ]; then
+              sed -i 's/opp-670000000/opp-800000000/g' "$GPU_V2_DTS"
+              sed -i 's/<670000000>/<800000000>/g' "$GPU_V2_DTS"
+              sed -i '/opp-587000000/,/};/s/RPMH_REGULATOR_LEVEL_NOM/RPMH_REGULATOR_LEVEL_SVS_L2/' "$GPU_V2_DTS"
+              sed -i '/opp-525000000/,/};/s/RPMH_REGULATOR_LEVEL_SVS_L2/RPMH_REGULATOR_LEVEL_SVS_L1/' "$GPU_V2_DTS"
+            fi
           fi
 
       - name: Configure & Build Kernel
