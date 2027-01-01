@@ -346,33 +346,26 @@ jobs:
 
           . tools/ak3-core.sh;
 
+          # 1. Прошиваем ядро (Image.gz) в boot и dtbo.img в dtbo
           split_boot;
           flash_boot;
+          flash_generic dtbo;
 
-          if [ -f "$home/dtb" ]; then
-            ui_print "Updating DTB in vendor_boot...";
-            SLOT=$(getprop ro.boot.slot_suffix);
-            [ -z "$SLOT" ] && SLOT="_$(bootctl get-current-slot 2>/dev/null | sed 's/0/a/;s/1/b/')";
-            VB_DEV="/dev/block/bootdevice/by-name/vendor_boot${SLOT}";
-            if [ -e "$VB_DEV" ]; then
-              mkdir -p /tmp/vb_work && cd /tmp/vb_work;
-              dd if="$VB_DEV" of=vb.img bs=4M;
-              $bin/magiskboot unpack vb.img;
-              cp -f "$home/dtb" dtb;
-              $bin/magiskboot repack vb.img vb_new.img;
-              if [ -f vb_new.img ]; then
-                dd if=vb_new.img of="$VB_DEV" bs=4M;
-                ui_print "DTB in vendor_boot${SLOT} updated!";
-              fi;
-              cd /tmp && rm -rf /tmp/vb_work;
-            fi;
-          fi;
+          # 2. Прошиваем новый DTB в vendor_boot (аккуратно, не трогая рамдиск)
+          BLOCK=vendor_boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          reset_ak;
+
+          split_boot;
+          flash_boot;
           EOF
 
           COMPILED_DATE=$(date +%Y%m%d)
           cd AnyKernel3
           zip -r9 ../FD-crDroid13-munch-${COMPILED_DATE}.zip * -x .git README.md *placeholder
-
 
           
       - name: Upload Flashable Kernel Zip
