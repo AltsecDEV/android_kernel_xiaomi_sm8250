@@ -189,15 +189,14 @@ jobs:
             sed -i 's/300000000/614400000/g; s/403200000/614400000/g; s/518400000/614400000/g' "$KONA_DTS"
           fi
 
-      - name: Overclock & Undervolt GPU (815 MHz)
+      - name: Overclock GPU (800 MHz)
         if: ${{ github.event.inputs.BOOST_BUS_AND_GPU == 'true' }}
         run: |
           python3 - << 'EOF'
-          import glob, re
+          import glob
 
-          TARGET_FREQ = "815000000" # 815 МГц (можно поставить 835000000)
+          TARGET_FREQ = "800000000"
 
-          # 1. Патчим все DTS/DTSI (включая munch-sm8250-overlay.dts и kona-v2-gpu.dtsi)
           dts_files = glob.glob("arch/arm64/boot/dts/vendor/qcom/*.dts*")
           patched_dts = 0
           for path in dts_files:
@@ -215,29 +214,8 @@ jobs:
 
           if patched_dts == 0:
               raise RuntimeError("Не найдены стоковые частоты GPU (670/683 МГц) в DTS!")
-
-          # 2. Мягкий андервольтинг средних частот в kona-v2-gpu.dtsi
-          gpu_v2 = "arch/arm64/boot/dts/vendor/qcom/kona-v2-gpu.dtsi"
-          with open(gpu_v2, "r") as f:
-              c = f.read()
-          c = re.sub(r'(opp-587000000\s*\{[^}]*?)RPMH_REGULATOR_LEVEL_NOM', r'\1RPMH_REGULATOR_LEVEL_SVS_L2', c)
-          c = re.sub(r'(opp-525000000\s*\{[^}]*?)RPMH_REGULATOR_LEVEL_SVS_L2', r'\1RPMH_REGULATOR_LEVEL_SVS_L1', c)
-          with open(gpu_v2, "w") as f:
-              f.write(c)
-          print("[+] Applied GPU undervolt in kona-v2-gpu.dtsi")
-
-          # 3. Снимаем аппаратный лимит FMAX в драйвере gpucc-kona.c
-          gpucc = "drivers/clk/qcom/gpucc-kona.c"
-          with open(gpucc, "r") as f:
-              gc = f.read()
-          gc_new = gc.replace("683000000", TARGET_FREQ).replace("670000000", TARGET_FREQ)
-          if gc_new != gc:
-              with open(gpucc, "w") as f:
-                  f.write(gc_new)
-              print(f"[+] Raised FMAX limit to {TARGET_FREQ} in {gpucc}")
-          else:
-              print("[!] Warning: 670/683 MHz limit not found in gpucc-kona.c")
           EOF
+
 
 
       - name: Configure & Build Kernel
@@ -314,13 +292,15 @@ jobs:
             LLVM_IAS=1 \
             KCFLAGS="-Wno-error=declaration-after-statement"
 
-      - name: Package Full AnyKernel3 (Boot + DTBO + Vendor Boot + VBMeta Patch)
+      - name: Package Full AnyKernel3 (Boot + DTBO + Safe Vendor DTB)
         run: |
           git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
           gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
-          cp out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb AnyKernel3/dtb
+          cat out/arch/arm64/boot/dts/vendor/qcom/kona.dtb \
+              out/arch/arm64/boot/dts/vendor/qcom/kona-v2.dtb \
+              out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb > AnyKernel3/dtb
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
 
           cat << 'EOF' > AnyKernel3/anykernel.sh
@@ -342,30 +322,40 @@ jobs:
           BLOCK=boot;
           IS_SLOT_DEVICE=1;
           RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=1;
+          PATCH_VBMETA_FLAG=auto;
 
           . tools/ak3-core.sh;
 
-          # 1. Прошиваем ядро в boot и dtbo.img в dtbo
+          # 1. Штатно прошиваем ядро в boot и dtbo.img в dtbo
           split_boot;
           flash_boot;
           flash_generic dtbo;
 
-          # 2. Прошиваем новый DTB (kona-v2.1.dtb) в vendor_boot
-          BLOCK=vendor_boot;
-          IS_SLOT_DEVICE=1;
-          RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=1;
+          # 2. Точечно обновляем только секцию DTB внутри vendor_boot через magiskboot
+          NEW_DTB="";
+          [ -f "$AKHOME/vendor_boot-files/dtb" ] && NEW_DTB="$AKHOME/vendor_boot-files/dtb";
+          [ -f "$AKHOME/dtb" ] && NEW_DTB="$AKHOME/dtb";
 
-          reset_ak;
-
-          split_boot;
-          flash_boot;
-
-          # 3. Отключаем проверку AVB/verity в vbmeta активного слота, чтобы init принял новый vendor_boot
-          if [ -f "$BIN/httools_static" ]; then
-            ui_print "Patching vbmeta flags...";
-            $BIN/httools_static disable-flags /dev/block/bootdevice/by-name/vbmeta$SLOT 2>/dev/null || true;
+          if [ -n "$NEW_DTB" ]; then
+            ui_print "Updating DTB inside vendor_boot$SLOT...";
+            VB_DEV="/dev/block/bootdevice/by-name/vendor_boot$SLOT";
+            if [ -e "$VB_DEV" ]; then
+              mkdir -p /tmp/vb_patch && cd /tmp/vb_patch;
+              dd if="$VB_DEV" of=vb.img bs=4M;
+              $BIN/magiskboot unpack -h vb.img;
+              cp -f "$NEW_DTB" dtb;
+              $BIN/magiskboot repack vb.img vb_new.img;
+              if [ -f vb_new.img ]; then
+                dd if=vb_new.img of="$VB_DEV" bs=4M;
+                sync;
+                ui_print "Successfully updated DTB in vendor_boot$SLOT!";
+              else
+                ui_print "Failed to repack vendor_boot!";
+              fi;
+              cd "$AKHOME" && rm -rf /tmp/vb_patch;
+            fi;
+          else
+            ui_print "Warning: DTB file not found!";
           fi;
           EOF
 
