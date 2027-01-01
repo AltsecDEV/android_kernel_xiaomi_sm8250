@@ -314,13 +314,13 @@ jobs:
             LLVM_IAS=1 \
             KCFLAGS="-Wno-error=declaration-after-statement"
 
-      - name: Package Full AnyKernel3 (Safe Boot + DTBO + Vendor DTB)
+      - name: Package Full AnyKernel3 (Boot + DTBO + Vendor Boot + VBMeta Patch)
         run: |
           git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
           gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
-          cat out/arch/arm64/boot/dts/vendor/qcom/kona-v2*.dtb > AnyKernel3/dtb
+          cp out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb AnyKernel3/dtb
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
 
           cat << 'EOF' > AnyKernel3/anykernel.sh
@@ -342,25 +342,31 @@ jobs:
           BLOCK=boot;
           IS_SLOT_DEVICE=1;
           RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=auto;
+          PATCH_VBMETA_FLAG=1;
 
           . tools/ak3-core.sh;
 
-          # 1. Прошиваем ядро (Image.gz) в boot и dtbo.img в dtbo
+          # 1. Прошиваем ядро в boot и dtbo.img в dtbo
           split_boot;
           flash_boot;
           flash_generic dtbo;
 
-          # 2. Прошиваем новый DTB в vendor_boot (аккуратно, не трогая рамдиск)
+          # 2. Прошиваем новый DTB (kona-v2.1.dtb) в vendor_boot
           BLOCK=vendor_boot;
           IS_SLOT_DEVICE=1;
           RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=auto;
+          PATCH_VBMETA_FLAG=1;
 
           reset_ak;
 
           split_boot;
           flash_boot;
+
+          # 3. Отключаем проверку AVB/verity в vbmeta активного слота, чтобы init принял новый vendor_boot
+          if [ -f "$BIN/httools_static" ]; then
+            ui_print "Patching vbmeta flags...";
+            $BIN/httools_static disable-flags /dev/block/bootdevice/by-name/vbmeta$SLOT 2>/dev/null || true;
+          fi;
           EOF
 
           COMPILED_DATE=$(date +%Y%m%d)
