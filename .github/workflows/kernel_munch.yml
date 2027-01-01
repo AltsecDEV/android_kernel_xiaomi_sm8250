@@ -314,13 +314,13 @@ jobs:
             LLVM_IAS=1 \
             KCFLAGS="-Wno-error=declaration-after-statement"
 
-      - name: Package Full AnyKernel3 (Kernel + DTB + DTBO)
+      - name: Package Full AnyKernel3 (Safe Boot + DTBO + Vendor DTB)
         run: |
           git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
           gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
-          cat out/arch/arm64/boot/dts/vendor/qcom/*.dtb > AnyKernel3/dtb
+          cat out/arch/arm64/boot/dts/vendor/qcom/kona-v2*.dtb > AnyKernel3/dtb
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
 
           cat << 'EOF' > AnyKernel3/anykernel.sh
@@ -349,15 +349,24 @@ jobs:
           split_boot;
           flash_boot;
 
-          BLOCK=vendor_boot;
-          IS_SLOT_DEVICE=1;
-          RAMDISK_COMPRESSION=auto;
-          PATCH_VBMETA_FLAG=auto;
-
-          reset_ak;
-
-          split_boot;
-          flash_boot;
+          if [ -f "$home/dtb" ]; then
+            ui_print "Updating DTB in vendor_boot...";
+            SLOT=$(getprop ro.boot.slot_suffix);
+            [ -z "$SLOT" ] && SLOT="_$(bootctl get-current-slot 2>/dev/null | sed 's/0/a/;s/1/b/')";
+            VB_DEV="/dev/block/bootdevice/by-name/vendor_boot${SLOT}";
+            if [ -e "$VB_DEV" ]; then
+              mkdir -p /tmp/vb_work && cd /tmp/vb_work;
+              dd if="$VB_DEV" of=vb.img bs=4M;
+              $bin/magiskboot unpack vb.img;
+              cp -f "$home/dtb" dtb;
+              $bin/magiskboot repack vb.img vb_new.img;
+              if [ -f vb_new.img ]; then
+                dd if=vb_new.img of="$VB_DEV" bs=4M;
+                ui_print "DTB in vendor_boot${SLOT} updated!";
+              fi;
+              cd /tmp && rm -rf /tmp/vb_work;
+            fi;
+          fi;
           EOF
 
           COMPILED_DATE=$(date +%Y%m%d)
@@ -365,6 +374,7 @@ jobs:
           zip -r9 ../FD-crDroid13-munch-${COMPILED_DATE}.zip * -x .git README.md *placeholder
 
 
+          
       - name: Upload Flashable Kernel Zip
         uses: actions/upload-artifact@v4
         with:
