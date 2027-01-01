@@ -323,29 +323,47 @@ jobs:
           cat out/arch/arm64/boot/dts/vendor/qcom/*.dtb > AnyKernel3/dtb
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
 
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' AnyKernel3/anykernel.sh
-          sed -i 's|BLOCK=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|BLOCK=boot;|g' AnyKernel3/anykernel.sh
-          sed -i 's/IS_SLOT_DEVICE=0;/IS_SLOT_DEVICE=1;/g' AnyKernel3/anykernel.sh
+          cat << 'EOF' > AnyKernel3/anykernel.sh
+          ### AnyKernel3 Ramdisk Mod Script
+          properties() { '
+          kernel.string=FakeDreamer-W Mod for munch (crDroid 13.2)
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=munch
+          device.name2=munchin
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; }
 
-          # Добавляем в конец anykernel.sh обновление DTB внутри vendor_boot через встроенный magiskboot
-          cat << 'EOF' >> AnyKernel3/anykernel.sh
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
 
-          # Flash updated DTB into vendor_boot (preserving recovery ramdisk)
-          if [ -f "$home/dtb" ]; then
-            ui_print "Updating DTB in vendor_boot...";
-            SAVED_BLOCK=$BLOCK;
-            BLOCK=vendor_boot;
-            dump_boot;
-            cp -f "$home/dtb" "$split_img/dtb";
-            write_boot;
-            BLOCK=$SAVED_BLOCK;
-          fi;
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+
+          BLOCK=vendor_boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          reset_ak;
+
+          split_boot;
+          flash_boot;
           EOF
-
 
           COMPILED_DATE=$(date +%Y%m%d)
           cd AnyKernel3
           zip -r9 ../FD-crDroid13-munch-${COMPILED_DATE}.zip * -x .git README.md *placeholder
+
 
       - name: Upload Flashable Kernel Zip
         uses: actions/upload-artifact@v4
