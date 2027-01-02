@@ -246,7 +246,7 @@ jobs:
           git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
-          aarch64-linux-gnu-gcc -O2 -static vb_patcher.c -o AnyKernel3/tools/vb_patcher
+          aarch64-linux-gnu-gcc -O2 -static scripts/vb_patcher.c -o AnyKernel3/tools/vb_patcher
           chmod 755 AnyKernel3/tools/vb_patcher
 
           gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
