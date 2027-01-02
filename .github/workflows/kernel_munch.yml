@@ -20,7 +20,7 @@ on:
         description: '[Experimental] Boost DDR/LLCC floors & 800MHz GPU'
         required: false
         type: boolean
-        default: false
+        default: true
 
 jobs:
   build:
