@@ -5,7 +5,7 @@ on:
     inputs:
       CUSTOM_SED:
         description: 'Custom Kernel Version'
-        default: '-FakeDreamer-W'
+        default: '-FDKernBaseA17'
         required: false
       COMPILER:
         description: 'Choose compiler'
@@ -156,65 +156,14 @@ jobs:
           ], r"SYSCALL_DEFINE4\(reboot,[^)]*\)\s*\{")
           EOF
 
-      - name: Apply DTS Hardware Tweaks (Touch, UFS & Optional Bus/GPU)
+      - name: Apply DTS Hardware Tweaks (Touch)
         run: |
-          KONA_DTS="arch/arm64/boot/dts/vendor/qcom/kona.dtsi"
           QUP_DTS="arch/arm64/boot/dts/vendor/qcom/kona-qupv3.dtsi"
-          GPU_V2_DTS="arch/arm64/boot/dts/vendor/qcom/kona-v2-gpu.dtsi"
-
-          # Ускоряем отклик UFS 3.1 (37.5 МГц -> 150 МГц)
-          sed -i 's/<37500000 300000000>/<150000000 300000000>/g' "$KONA_DTS"
 
           # Ускоряем шины I2C/SPI (QUPv3) до 1 МГц для тачскрина
           if [ -f "$QUP_DTS" ]; then
             sed -i 's/qcom,clk-freq-out = <400000>;/qcom,clk-freq-out = <1000000>;/g' "$QUP_DTS"
           fi
-
-          # Разгон DDR/LLCC/L3 + разгон и андервольтинг GPU до 800 МГц
-          if [[ "${{ github.event.inputs.BOOST_BUS_AND_GPU }}" == "true" ]]; then
-            sed -i '/BW_OPP_ENTRY_DDR(  200,/d' "$KONA_DTS"
-            sed -i '/BW_OPP_ENTRY_DDR(  300,/d' "$KONA_DTS"
-            sed -i '/BW_OPP_ENTRY_DDR(  451,/d' "$KONA_DTS"
-            sed -i '/BW_OPP_ENTRY(  150,/d' "$KONA_DTS"
-            sed -i '/BW_OPP_ENTRY(  300,/d' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS(  200, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS(  300, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS(  451, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS( 200, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS( 451, 4)/MHZ_TO_MBPS(  547, 4)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS(  150, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS(  300, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS( 150, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
-            sed -i 's/MHZ_TO_MBPS( 300, 16)/MHZ_TO_MBPS(  466, 16)/g' "$KONA_DTS"
-            sed -i 's/300000000/614400000/g; s/403200000/614400000/g; s/518400000/614400000/g' "$KONA_DTS"
-          fi
-
-      - name: Overclock GPU (800 MHz)
-        if: ${{ github.event.inputs.BOOST_BUS_AND_GPU == 'true' }}
-        run: |
-          python3 - << 'EOF'
-          import glob
-
-          TARGET_FREQ = "800000000"
-
-          dts_files = glob.glob("arch/arm64/boot/dts/vendor/qcom/*.dts*")
-          patched_dts = 0
-          for path in dts_files:
-              with open(path, "r") as f:
-                  content = f.read()
-              new_content = content
-              for old_freq in ("683000000", "670000000"):
-                  new_content = new_content.replace(f"opp-{old_freq}", f"opp-{TARGET_FREQ}")
-                  new_content = new_content.replace(f"<{old_freq}>", f"<{TARGET_FREQ}>")
-              if new_content != content:
-                  with open(path, "w") as f:
-                      f.write(new_content)
-                  patched_dts += 1
-                  print(f"[+] Patched GPU freq in {path}")
-
-          if patched_dts == 0:
-              raise RuntimeError("Не найдены стоковые частоты GPU (670/683 МГц) в DTS!")
-          EOF
 
 
 
@@ -292,21 +241,22 @@ jobs:
             LLVM_IAS=1 \
             KCFLAGS="-Wno-error=declaration-after-statement"
 
-      - name: Package Full AnyKernel3 (Boot + DTBO + Safe Vendor DTB)
+      - name: Compile vb_patcher & Package Full AnyKernel3
         run: |
-          git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
+          git clone --depth=1 "https://github.com" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
+          aarch64-linux-gnu-gcc -O2 -static vb_patcher.c -o AnyKernel3/tools/vb_patcher
+          chmod 755 AnyKernel3/tools/vb_patcher
+
           gzip -9 -c out/arch/arm64/boot/Image > AnyKernel3/Image.gz
-          cat out/arch/arm64/boot/dts/vendor/qcom/kona.dtb \
-              out/arch/arm64/boot/dts/vendor/qcom/kona-v2.dtb \
-              out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb > AnyKernel3/dtb
           cp out/arch/arm64/boot/dtbo.img AnyKernel3/
+          echo "BOOST_ENABLED=${{ github.event.inputs.BOOST_BUS_AND_GPU }}" > AnyKernel3/boost.cfg
 
           cat << 'EOF' > AnyKernel3/anykernel.sh
           ### AnyKernel3 Ramdisk Mod Script
           properties() { '
-          kernel.string=FakeDreamer-W Mod for munch (crDroid 13.2)
+          kernel.string=Kernel Based By FakeDreamer for munch on (crDroid 13.2)
           do.devicecheck=0
           do.modules=0
           do.systemless=0
@@ -326,36 +276,56 @@ jobs:
 
           . tools/ak3-core.sh;
 
-          # 1. Штатно прошиваем ядро в boot и dtbo.img в dtbo
           split_boot;
           flash_boot;
           flash_generic dtbo;
 
-          # 2. Точечно обновляем только секцию DTB внутри vendor_boot через magiskboot
-          NEW_DTB="";
-          [ -f "$AKHOME/vendor_boot-files/dtb" ] && NEW_DTB="$AKHOME/vendor_boot-files/dtb";
-          [ -f "$AKHOME/dtb" ] && NEW_DTB="$AKHOME/dtb";
+          . "$AKHOME/boost.cfg";
 
-          if [ -n "$NEW_DTB" ]; then
-            ui_print "Updating DTB inside vendor_boot$SLOT...";
+          if [ "$BOOST_ENABLED" = "true" ]; then
             VB_DEV="/dev/block/bootdevice/by-name/vendor_boot$SLOT";
-            if [ -e "$VB_DEV" ]; then
-              mkdir -p /tmp/vb_patch && cd /tmp/vb_patch;
-              dd if="$VB_DEV" of=vb.img bs=4M;
-              $BIN/magiskboot unpack -h vb.img;
-              cp -f "$NEW_DTB" dtb;
-              $BIN/magiskboot repack vb.img vb_new.img;
-              if [ -f vb_new.img ]; then
-                dd if=vb_new.img of="$VB_DEV" bs=4M;
+            if [ -e "$VB_DEV" ] && [ -f "$BIN/vb_patcher" ]; then
+              ui_print "Patching vendor_boot$SLOT with native vb_patcher...";
+              mkdir -p /tmp/vb_inplace && cd /tmp/vb_inplace;
+              dd if="$VB_DEV" of=vb_raw.img bs=4M;
+              chmod 755 "$BIN/vb_patcher";
+              if "$BIN/vb_patcher" vb_raw.img; then
+                dd if=vb_raw.img of="$VB_DEV" bs=4M;
                 sync;
-                ui_print "Successfully updated DTB in vendor_boot$SLOT!";
+                ui_print "Successfully patched GPU 683MHz + Undervolt in vendor_boot$SLOT!";
               else
-                ui_print "Failed to repack vendor_boot!";
+                ui_print "vendor_boot$SLOT already patched or stock pattern not found.";
               fi;
-              cd "$AKHOME" && rm -rf /tmp/vb_patch;
+              cd "$AKHOME" && rm -rf /tmp/vb_inplace;
             fi;
-          else
-            ui_print "Warning: DTB file not found!";
+
+            if [ -d "/data/adb/modules" ]; then
+              ui_print "Installing KernelSU-Next Module (DDR/LLCC/L3 + 360Hz Touch)...";
+              MOD_DIR="/data/adb/modules/fd_munch_boost";
+              rm -rf "$MOD_DIR" /data/adb/service.d/mem_boost.sh;
+              mkdir -p "$MOD_DIR";
+
+              cat << 'PROP' > "$MOD_DIR/module.prop"
+          id=fd_munch_boost
+          name=FakeDreamer-W Hardware Boost (munch)
+          version=v1.0
+          versionCode=100
+          author=AltsecDEV
+          description=DDR 547MHz / LLCC 466MHz / L3 Cache Boost + 360Hz Touch Sampling Rate
+          PROP
+
+              cat << 'SERV' > "$MOD_DIR/service.sh"
+          #!/system/bin/sh
+          sleep 15
+          for f in /sys/class/devfreq/*ddr*/min_freq; do echo 2086 > "$f" 2>/dev/null; done
+          for f in /sys/class/devfreq/*llcc*/min_freq; do echo 7110 > "$f" 2>/dev/null; done
+          for f in /sys/class/devfreq/*l3*/min_freq; do echo 1344000000 > "$f" 2>/dev/null; done
+          echo 1 > /sys/class/touch/touch_dev/bump_sample_rate 2>/dev/null
+          SERV
+
+              chmod 755 "$MOD_DIR/service.sh";
+              chmod 644 "$MOD_DIR/module.prop";
+            fi;
           fi;
           EOF
 
