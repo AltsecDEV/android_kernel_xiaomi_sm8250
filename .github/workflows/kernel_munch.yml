@@ -243,7 +243,7 @@ jobs:
 
       - name: Compile vb_patcher & Package Full AnyKernel3
         run: |
-          git clone --depth=1 "https://github.com" AnyKernel3
+          git clone --depth=1 "https://github.com/AltsecDEV/AnyKernel3_munch" AnyKernel3
           rm -rf AnyKernel3/ramdisk/* AnyKernel3/patch/*
 
           aarch64-linux-gnu-gcc -O2 -static vb_patcher.c -o AnyKernel3/tools/vb_patcher
