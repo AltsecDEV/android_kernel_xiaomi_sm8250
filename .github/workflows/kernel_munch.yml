@@ -35,7 +35,7 @@ jobs:
       - name: Install Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses6 python3 python3-pip zip wget zstd libarchive-tools lz4
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses6 python3 python3-pip zip wget zstd libarchive-tools lz4 gcc-aarch64-linux-gnu
           wget -q "https://android.googlesource.com/platform/system/libufdt/+/30486c8b56ac46b2a368918f8851618488832caf/utils/src/mkdtboimg.py?format=TEXT" -O mkdtboimg.b64
           base64 -d mkdtboimg.b64 | sudo tee /usr/local/bin/mkdtboimg > /dev/null
           sudo chmod +x /usr/local/bin/mkdtboimg
